@@ -1,58 +1,93 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# Light Salt, build/light-salt.nso: a kaiHEN plugin that runs inside games and publishes a
-# game's frame rate and drawing resolutions (README.md). Installed in
-# sdmc:/kaihen/plugins/light-salt/, with toolbox.json.
-#   make          build/light-salt.nso, laid out as the SD card in out/ (Switch 2 only)
-#   make ounce    the same
+# Lite Salt (README.md), for Switch 2 with kaiHEN:
+#   lite-salt.nso   the system module (source/module): has the next one added to games
+#   core.nso         the module that runs in games (source/core): their frame rate and resolutions,
+#                    and Lite Salt's plugins
+#   make             both, laid out as the SD card in out/
+#   make ounce       the same
+#   make example     build/example.nso, the plugin in plugin/example
 #   make clean
-# include/ has the two headers of kaiHEN's libkaihen that it uses.
+# include/ has lite_salt.h, for plugins, and the headers of kaiHEN's libkaihen that are used.
+.SUFFIXES:
 DEVKITPRO ?= /opt/devkitpro
-LIBOUNCE ?= $(DEVKITPRO)/libounce
-# The Switch 2 CPU flags (SWITCH2_CPU).
-include $(LIBOUNCE)/switch2_cpu.mk
-PREFIX := $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
+include $(DEVKITPRO)/libounce/switch2_rules
+VERSION := 1.1.0
 OUT := build
-# -ffixed-x18: x18 is the platform's register (as kaiHEN's hbloader keeps it); the frame counter's
-# watchers run on the game's own threads, between the game and its SDK.
-ARCH := $(SWITCH2_CPU) -mtp=soft -fPIC -ffixed-x18
-CFLAGS := $(ARCH) -std=gnu11 -O2 -Wall -Wextra -Werror -fvisibility=hidden \
-    -ffunction-sections -fno-stack-protector -MMD -MP \
-    -D__SWITCH__ -D__SWITCH2__ -I$(LIBOUNCE)/include -Iinclude
+INCLUDES := -I$(LIBNX)/include -Iinclude
+WARNINGS := -Wall -Wextra -Werror
+
+# libkaihen from the kaiHEN tree beside this project once it is built, else the devkit's
+KAIHEN_LIB ?= $(abspath $(CURDIR)/../kaihen-pr84-multicore/libkaihen)
+LIBDIRS := -L$(PORTLIBS_SWITCH2)/lib -L$(LIBNX)/lib
+ifneq ($(wildcard $(KAIHEN_LIB)/build/libkaihen_plugin.a),)
+LIBDIRS := -L$(KAIHEN_LIB)/build $(LIBDIRS)
+endif
 
 # (make ounce clean only cleans, as in the other projects)
 all ounce: $(if $(filter clean,$(MAKECMDGOALS)),,install)
 	@:
 
-$(OUT):
+$(OUT)/core $(OUT)/module $(OUT)/plugin:
 	mkdir -p $@
 
-$(OUT)/%.o: source/%.c | $(OUT)
-	$(PREFIX)gcc $(CFLAGS) -c $< -o $@
+#---------------------------------------------------------------------------------
+# The system module: a kaiHEN plugin, without mimalloc (see <kaihen/plugin.h>)
+#---------------------------------------------------------------------------------
+MODULE_ARCH := $(SWITCH2_CPU) -mtp=soft -fPIE
 
-$(OUT)/%.o: source/%.s | $(OUT)
-	$(PREFIX)gcc $(ARCH) -c $< -o $@
+$(OUT)/module/%.o: source/module/%.c Makefile | $(OUT)/module
+	$(CC) $(MODULE_ARCH) -std=gnu11 -O2 $(WARNINGS) -ffunction-sections -fdata-sections -MMD -MP \
+	    -D__SWITCH__ -D__SWITCH2__ -DVERSION=\"$(VERSION)\" $(INCLUDES) -c $< -o $@
 
-# A shared object without startup files. rtld relocates it, binds its
-# imports from the game's SDK and runs lightSaltInit as its DT_INIT. The
-# static libraries' symbols stay local to the module.
-$(OUT)/light-salt.elf: $(OUT)/crt0.o $(OUT)/init.o $(OUT)/fps.o $(OUT)/res.o module.ld
-	$(PREFIX)gcc $(ARCH) -nostartfiles -shared -Wl,-T,module.ld -Wl,--gc-sections \
-	    -Wl,-z,text -Wl,--build-id=sha1 -Wl,--hash-style=sysv -Wl,-init=lightSaltInit \
-	    -Wl,-Bsymbolic -Wl,--exclude-libs=ALL \
-	    $(OUT)/crt0.o $(OUT)/init.o $(OUT)/fps.o $(OUT)/res.o -L$(LIBOUNCE)/lib -lounce_core -lc -lgcc -o $@
+$(OUT)/lite-salt.elf: $(OUT)/module/main.o
+	$(CC) -specs=$(LIBNX)/switch.specs $(MODULE_ARCH) -Wl,--gc-sections $^ $(LIBDIRS) \
+	    -lkaihen_plugin -lounce_core -o $@
 
-install: $(OUT)/light-salt.nso
-	rm -rf out
-	mkdir -p out/kaihen/plugins/light-salt
-	cp $< out/kaihen/plugins/light-salt/light-salt.nso
-	cp toolbox.json out/kaihen/plugins/light-salt/
+#---------------------------------------------------------------------------------
+# In games: shared objects without startup files. rtld relocates them and binds their imports
+# from the game's SDK. The core's DT_INIT is liteSaltInit; a plugin has none: the core calls it.
+# The static libraries' symbols stay local to the module.
+# -ffixed-x18: x18 is the platform's register (as kaiHEN's hbloader keeps it); the watchers run on
+# the game's own threads, between the game and its SDK.
+#---------------------------------------------------------------------------------
+GAME_ARCH := $(SWITCH2_CPU) -mtp=soft -fPIC -ffixed-x18
+GAME_CFLAGS := $(GAME_ARCH) -std=gnu11 -O2 $(WARNINGS) -fvisibility=hidden -ffunction-sections \
+    -fno-stack-protector -MMD -MP -D__SWITCH__ -D__SWITCH2__ $(INCLUDES)
+GAME_LDFLAGS := $(GAME_ARCH) -nostartfiles -shared -Wl,-T,plugin/module.ld -Wl,--gc-sections \
+    -Wl,-z,text -Wl,--build-id=sha1 -Wl,--hash-style=sysv -Wl,-Bsymbolic -Wl,--exclude-libs=ALL
+GAME_LIBS := -L$(LIBNX)/lib -lounce_core -lc -lgcc
 
-$(OUT)/light-salt.nso: $(OUT)/light-salt.elf
+$(OUT)/core/%.o: source/core/%.c Makefile | $(OUT)/core
+	$(CC) $(GAME_CFLAGS) -c $< -o $@
+
+$(OUT)/plugin/%.o: plugin/example/%.c Makefile | $(OUT)/plugin
+	$(CC) $(GAME_CFLAGS) -c $< -o $@
+
+$(OUT)/plugin/crt0.o: plugin/crt0.s | $(OUT)/plugin
+	$(CC) $(GAME_ARCH) -c $< -o $@
+
+CORE_OBJECTS := $(OUT)/plugin/crt0.o $(patsubst source/core/%.c,$(OUT)/core/%.o,$(wildcard source/core/*.c))
+
+$(OUT)/core.elf: $(CORE_OBJECTS) plugin/module.ld
+	$(CC) $(GAME_LDFLAGS) -Wl,-init=liteSaltInit $(CORE_OBJECTS) $(GAME_LIBS) -o $@
+
+$(OUT)/example.elf: $(OUT)/plugin/crt0.o $(OUT)/plugin/main.o plugin/module.ld
+	$(CC) $(GAME_LDFLAGS) $(OUT)/plugin/crt0.o $(OUT)/plugin/main.o $(GAME_LIBS) -o $@
+
+$(OUT)/%.nso: $(OUT)/%.elf
 	$(DEVKITPRO)/tools/bin/elf2nso $< $@
+
+example: $(OUT)/example.nso
+
+install: $(OUT)/lite-salt.nso $(OUT)/core.nso
+	rm -rf out
+	mkdir -p out/kaihen/plugins/lite-salt out/SaltySD/plugins
+	cp $(OUT)/lite-salt.nso out/kaihen/plugins/lite-salt/
+	cp $(OUT)/core.nso out/SaltySD/
 
 clean:
 	rm -rf $(OUT) out
 
--include $(OUT)/*.d
+-include $(wildcard $(OUT)/*/*.d)
 
-.PHONY: all ounce install clean
+.PHONY: all ounce install example clean
