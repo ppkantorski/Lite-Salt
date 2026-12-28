@@ -19,14 +19,15 @@
 // (SaltyNX's folder and layout, see lite_salt.h), and holds the session that keeps this so. When
 // it ends, HEN takes them back: a running game keeps what it has.
 //
-// Its threads only wait: main for the request to exit, the service's two for a request. Nothing is
-// polled, so it takes no processor time while games run.
+// It also finds the game that a homebrew loader runs (loaders.c), and says so to those who ask on its
+// service. That is main's work, once a second; the service's two threads only wait for a request.
 #include <string.h>
 #include <switch.h>
 #include <kaihen.h>
 #include <kaihen/plugin.h>
 #include <lite_salt.h>
 #include <lite_salt_service.h>
+#include "loaders.h"
 
 #define NAME "lite-salt"
 
@@ -59,14 +60,34 @@ static const ModuleHeader s_header = {
 static Result s_result = MAKERESULT(Module_Libnx, LibnxError_NotInitialized);
 
 static Result handleCommand(u32 command, const void* in, size_t inSize, void* out, size_t* outSize, void* context) {
-    (void)in; (void)inSize; (void)context;
-    if (command != LiteSaltCommand_GetStatus) return KAIHEN_RESULT_UNKNOWN_COMMAND;
-    const LiteSaltStatus status = {
-        LITE_SALT_SERVICE_VERSION, __atomic_load_n(&s_result, __ATOMIC_ACQUIRE), pluginRunningApplication(),
-    };
-    memcpy(out, &status, sizeof(status));
-    *outSize = sizeof(status);
-    return 0;
+    (void)context;
+    switch (command) {
+        case LiteSaltCommand_GetStatus: {
+            const u64 running = pluginRunningApplication();
+            const LiteSaltStatus status = {
+                LITE_SALT_SERVICE_VERSION, __atomic_load_n(&s_result, __ATOMIC_ACQUIRE), running, loadersGame(running),
+            };
+            memcpy(out, &status, sizeof(status));
+            *outSize = sizeof(status);
+            return 0;
+        }
+        case LiteSaltCommand_SetLoadedGame: {
+            u64 title;
+            if (inSize < sizeof(title)) return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+            memcpy(&title, in, sizeof(title));
+            loadersSetGame(title);
+            return 0;
+        }
+        case LiteSaltCommand_GetLoadedBuildId: {
+            LiteSaltBuildId build;
+            build.game = loadersGame(pluginRunningApplication());
+            if (!loadersBuildId(pluginRunningApplication(), build.id)) return MAKERESULT(Module_Libnx, LibnxError_NotFound);
+            memcpy(out, &build, sizeof(build));
+            *outSize = sizeof(build);
+            return 0;
+        }
+        default: return KAIHEN_RESULT_UNKNOWN_COMMAND;
+    }
 }
 
 /// HEN's homebrew session, through RO. RO's own session isn't needed after it.
@@ -104,10 +125,15 @@ static int moduleMain(void* context) {
     __atomic_store_n(&s_result, rc, __ATOMIC_RELEASE);
     // (a kaiHEN without the command, or another module that has the folder, such as a SaltyNX for
     // Switch 2: it ends, so it doesn't show as running)
-    if (R_SUCCEEDED(rc)) svcWaitSynchronizationSingle(exitEvent, UINT64_MAX);
+    if (R_SUCCEEDED(rc)) {
+        loadersInit();
+        do loadersUpdate();
+        while (svcWaitSynchronizationSingle(exitEvent, 1000000000ULL) == KERNELRESULT(TimedOut));
+    }
 
     serviceClose(&hen);
     pluginServiceStop(&s_service);
+    loadersExit();
     pluginRuntimeExit();
     return rc;
 }

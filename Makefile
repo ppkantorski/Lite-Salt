@@ -39,7 +39,7 @@ $(OUT)/module/%.o: source/module/%.c Makefile | $(OUT)/module
 	$(CC) $(MODULE_ARCH) -std=gnu11 -O2 $(WARNINGS) -ffunction-sections -fdata-sections -MMD -MP \
 	    -D__SWITCH__ -D__SWITCH2__ -DVERSION=\"$(VERSION)\" $(INCLUDES) -c $< -o $@
 
-$(OUT)/lite-salt.elf: $(OUT)/module/main.o
+$(OUT)/lite-salt.elf: $(patsubst source/module/%.c,$(OUT)/module/%.o,$(wildcard source/module/*.c))
 	$(CC) -specs=$(LIBNX)/switch.specs $(MODULE_ARCH) -Wl,--gc-sections $^ $(LIBDIRS) \
 	    -lkaihen_plugin -lounce_core -o $@
 
@@ -83,7 +83,7 @@ install: $(OUT)/lite-salt.nso $(OUT)/core.nso
 	rm -rf out
 	mkdir -p out/kaihen/plugins/lite-salt out/SaltySD/plugins
 	cp $(OUT)/lite-salt.nso out/kaihen/plugins/lite-salt/
-	cp $(OUT)/core.nso out/SaltySD/
+	cp $(OUT)/core.nso loaders.ini out/SaltySD/
 
 clean:
 	rm -rf $(OUT) out
