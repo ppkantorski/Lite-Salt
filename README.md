@@ -64,7 +64,7 @@ sdmc:/
 │   └── flags/manual.flag        ← only there while auto start is off
 └── SaltySD/
     ├── core.nso                 ← runs in games: FPS, resolutions, plugins
-    ├── loaders.ini              ← homebrew loaders that run games
+    ├── loaders.ini              ← optional: homebrew loaders that run games
     ├── exceptions.txt           ← optional: games to leave alone
     └── plugins/                 ← optional
         ├── example.nso          ← for every game
