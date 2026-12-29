@@ -21,8 +21,10 @@
 //
 // The watchers run on the game's threads, several at once while it records commands: they only
 // load, compare and add, without a lock or a system call, and use no floating-point or vector
-// register (a viewport's floats are read as whole numbers). One picture in eight is counted: in the
-// other seven a watcher costs the game a load and a branch.
+// register (a viewport's floats are read as whole numbers). Two pictures in a row out of sixteen are
+// counted: in the others a watcher costs the game a load and a branch. Two, as a game can show each
+// picture twice (for the screen's variable refresh rate, below 40 a second): with one in eight, all
+// of those counted could be the second ones, for which nothing is drawn.
 #include <string.h>
 #include "res.h"
 
@@ -38,7 +40,7 @@ static volatile KaihenRes kaihenRes = { 0 };
 typedef struct { u32 key, calls; } Live;
 static Live s_render[KAIHEN_RES_SIZES], s_viewport[KAIHEN_RES_SIZES];
 static u32 s_lastViewport;
-enum { kEvery = 8 };
+enum { kEvery = 16, kCounted = 2 };
 static volatile bool s_counting = true;
 
 static volatile uintptr_t s_targets, s_setViewport, s_setViewports, s_setScissor, s_setScissors;
@@ -163,6 +165,10 @@ void kaihenResHint(const char* name) {
     for (u32 i = 0; i + 1 < sizeof kaihenRes.hint && name[i]; i++) kaihenRes.hint[i] = name[i];
 }
 
+#if LITE_SALT_TRACE
+void kaihenResTrace(u32 offset) { kaihenRes.trace = offset; }
+#endif
+
 void kaihenResInit(void) {
     kaihenRes.version = KAIHEN_RES_VERSION;
     __atomic_store_n(&kaihenRes.magic, KAIHEN_RES_MAGIC, __ATOMIC_RELEASE);
@@ -185,7 +191,8 @@ GENERAL_REGS void kaihenResPicture(void) {
     static u32 s_emptyRender, s_emptyViewport, s_picture;
     if (!(kaihenRes.status & (KAIHEN_RES_TARGETS | KAIHEN_RES_VIEWPORTS))) return;
     if (!s_counting) {
-        if (++s_picture % (kEvery - 1)) return;
+        if (++s_picture < kEvery - kCounted) return;
+        s_picture = 0;
         // (what a watcher added late to the last one counted)
         for (u32 i = 0; i < KAIHEN_RES_SIZES; i++) {
             __atomic_store_n(&s_render[i].key, 0, __ATOMIC_RELAXED);
@@ -197,6 +204,8 @@ GENERAL_REGS void kaihenResPicture(void) {
         s_counting = true;
         return;
     }
+    if (++s_picture < kCounted) return;
+    s_picture = 0;
     s_counting = false;
     if (s_render[0].key || s_viewport[0].key) __atomic_or_fetch(&kaihenRes.status, KAIHEN_RES_SEEN, __ATOMIC_RELAXED);
     __atomic_add_fetch(&kaihenRes.seq, 1, __ATOMIC_ACQ_REL);   /* odd: writing */

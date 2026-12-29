@@ -16,7 +16,7 @@
 
 // The game's drawing resolutions, published for Status Monitor beside the frame rate's block
 // (fps.h, whose res_offset says where). What SaltyNX's NX-FPS reports: the sizes of the depth
-// targets and of the viewports the game set for its last picture, with how often.
+// targets and of the viewports the game set for the last two pictures counted, with how often.
 #pragma once
 #include <switch/types.h>
 
@@ -57,7 +57,8 @@ typedef struct {
     u32 asked;                                ///< functions the game asked NVN's getter for
     u32 calls;                                ///< calls the watchers got while counting (whatever their size)
     u32 last;                                 ///< the last size of these, width << 16 | height
-    u32 reserved[4];                          ///< 0
+    u32 trace;                                ///< where the test build's trace is (trace.h), from KaihenFps's start; 0: none
+    u32 reserved[3];                          ///< 0
     char hint[48];                            ///< no way in: a symbol of the game that looks like one
 } KaihenRes;
 
@@ -83,5 +84,8 @@ void kaihenResLinks(const KaihenLinkStats* stats);
 void kaihenResAsked(void);
 void kaihenResHint(const char* name);
 void kaihenResInit(void);
-/// The game shows a picture: the sizes counted since the last one are published.
+#if LITE_SALT_TRACE
+void kaihenResTrace(u32 offset);
+#endif
+/// The game shows a picture: every sixteenth, the sizes counted during two are published.
 void kaihenResPicture(void);

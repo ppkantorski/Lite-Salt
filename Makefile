@@ -6,13 +6,15 @@
 #   make             both, laid out as the SD card in out/
 #   make ounce       the same
 #   make example     build/example.nso, the plugin in plugin/example
+#   make TRACE=1     a test build, in build-trace/ and out-trace/ (source/core/trace.h)
 #   make clean
 # include/ has lite_salt.h, for plugins, and the headers of kaiHEN's libkaihen that are used.
 .SUFFIXES:
 DEVKITPRO ?= /opt/devkitpro
 include $(DEVKITPRO)/libounce/switch2_rules
-VERSION := 1.1.0
-OUT := build
+VERSION := 1.0.0
+OUT := build$(if $(filter 1,$(TRACE)),-trace)
+CARD := out$(if $(filter 1,$(TRACE)),-trace)
 INCLUDES := -I$(LIBNX)/include -Iinclude
 WARNINGS := -Wall -Wextra -Werror
 
@@ -52,7 +54,7 @@ $(OUT)/lite-salt.elf: $(patsubst source/module/%.c,$(OUT)/module/%.o,$(wildcard 
 #---------------------------------------------------------------------------------
 GAME_ARCH := $(SWITCH2_CPU) -mtp=soft -fPIC -ffixed-x18
 GAME_CFLAGS := $(GAME_ARCH) -std=gnu11 -O2 $(WARNINGS) -fvisibility=hidden -ffunction-sections \
-    -fno-stack-protector -MMD -MP -D__SWITCH__ -D__SWITCH2__ $(INCLUDES)
+    -fno-stack-protector -MMD -MP -D__SWITCH__ -D__SWITCH2__ $(if $(filter 1,$(TRACE)),-DLITE_SALT_TRACE=1) $(INCLUDES)
 GAME_LDFLAGS := $(GAME_ARCH) -nostartfiles -shared -Wl,-T,plugin/module.ld -Wl,--gc-sections \
     -Wl,-z,text -Wl,--build-id=sha1 -Wl,--hash-style=sysv -Wl,-Bsymbolic -Wl,--exclude-libs=ALL
 GAME_LIBS := -L$(LIBNX)/lib -lounce_core -lc -lgcc
@@ -80,13 +82,13 @@ $(OUT)/%.nso: $(OUT)/%.elf
 example: $(OUT)/example.nso
 
 install: $(OUT)/lite-salt.nso $(OUT)/core.nso
-	rm -rf out
-	mkdir -p out/kaihen/plugins/lite-salt out/SaltySD/plugins
-	cp $(OUT)/lite-salt.nso out/kaihen/plugins/lite-salt/
-	cp $(OUT)/core.nso loaders.ini out/SaltySD/
+	rm -rf $(CARD)
+	mkdir -p $(CARD)/kaihen/plugins/lite-salt $(CARD)/SaltySD/plugins $(CARD)/SaltySD/loaders
+	cp $(OUT)/lite-salt.nso $(CARD)/kaihen/plugins/lite-salt/
+	cp $(OUT)/core.nso $(CARD)/SaltySD/
 
 clean:
-	rm -rf $(OUT) out
+	rm -rf build out build-trace out-trace
 
 -include $(wildcard $(OUT)/*/*.d)
 

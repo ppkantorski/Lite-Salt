@@ -37,7 +37,7 @@ typedef struct {
     u32 version;        ///< LITE_SALT_SERVICE_VERSION
     u32 result;         ///< HEN's answer: 0, the games that start get the core and the plugins
     u64 runningGame;    ///< the running game's program ID; 0 at the HOME Menu
-    /// Version 2: the game that a homebrew loader (nx2-flow) runs inside runningGame, or 0: then
+    /// Version 2: the game that a homebrew loader runs inside runningGame, or 0: then
     /// runningGame is the game itself.
     u64 loadedGame;
 } LiteSaltStatus;

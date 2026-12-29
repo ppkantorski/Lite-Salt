@@ -40,6 +40,7 @@
 #include "fps.h"
 #include "res.h"
 #include "modules.h"
+#include "trace.h"
 
 typedef void* (*BootstrapFn)(const char* name);
 typedef void* (*GetProcFn)(void* device, const char* name);
@@ -137,13 +138,20 @@ static void* getProcWatched(void* device, const char* name);
 static PresentFn s_realWindowPresent;
 GENERAL_REGS static u64 windowPresentWatched(u64 a, u64 b, u64 c, u64 d, u64 e, u64 f, u64 g, u64 h) {
     notePresent(a);   /* (a: the native window) */
+    tracePicture(a, b);
     return s_realWindowPresent(a, b, c, d, e, f, g, h);
 }
+
+static void* watchedFunction(const char* name, void* p);
 
 /// What a name resolves to, with the present functions and the getter watched.
 static void* watched(const char* name, void* p) {
     if (!p || !name)
         return p;
+    return traceWatched(name, watchedFunction(name, p));
+}
+
+static void* watchedFunction(const char* name, void* p) {
     if (!strcmp(name, "nvnDeviceGetProcAddress")) {
         if ((GetProcFn)p != getProcWatched) s_realGetProc = (GetProcFn)p;
         return (void*)getProcWatched;
@@ -283,6 +291,9 @@ void kaihenFpsInit(Service* ro) {
     kaihenFps.version = KAIHEN_FPS_VERSION;
     kaihenFps.res_offset = KAIHEN_RES_OFFSET;
     kaihenResInit();
+#if LITE_SALT_TRACE
+    kaihenResTrace(traceInit((uintptr_t)&kaihenFps));
+#endif
     __atomic_store_n(&kaihenFps.magic, KAIHEN_FPS_MAGIC, __ATOMIC_RELEASE);
 
     const Module* mods;

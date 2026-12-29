@@ -20,7 +20,7 @@ The name is a nod to [SaltyNX](https://github.com/masagrator/SaltyNX), whose NX-
 - **Game resolution:** publishes the sizes the game draws at, and how often it uses each one.
 - **Switch 1 and Switch 2 games:** made for 64-bit games of both consoles, running on Switch 2.
 - **Plugins for games:** loads modules from `/SaltySD/plugins/`, for every game or for one ([below](#plugins)).
-- **The real game under a homebrew loader:** finds the game that nx2-flow or N Launcher runs, so other programs can use its own settings ([below](#games-started-by-a-homebrew-loader)).
+- **The real game under a homebrew loader:** finds the game that a loader runs, so other programs can use its own settings ([below](#homebrew-loaders)).
 - **Light on the system:** the system module wakes once a second for a moment, and otherwise only waits. Most games get no extra thread, and resolutions are only counted for one picture in eight.
 - **Only measures:** Lite Salt itself doesn't change a game's frame rate or resolution.
 - **A normal system module:** start and stop it in [ovl-sysmodules](https://github.com/ppkantorski/ovl-sysmodules) in [Ultrahand](https://github.com/ppkantorski/Ultrahand-Overlay). It replaces no kaiHEN file.
@@ -39,11 +39,10 @@ On an older kaiHEN, Lite Salt closes itself right after it starts, and games run
 
 ## Installation
 
-1. Coming from Light Salt, this project's old name? Delete the whole `/kaihen/plugins/light-salt/` folder first, so that the old one doesn't start too.
-2. Download the latest release zip from [Releases](https://github.com/ppkantorski/lite-salt/releases/latest) and extract it to the root of your SD card.
+1. Download the latest release zip from [Releases](https://github.com/ppkantorski/lite-salt/releases/latest) and extract it to the root of your SD card.
     - It already has the right folder layout (`kaihen/plugins/lite-salt/` and `SaltySD/`).
-3. Restart the console, or start `lite-salt` in ovl-sysmodules.
-4. Start a game and open Status Monitor. The game's FPS and resolution show up there.
+2. Restart the console, or start `lite-salt` in ovl-sysmodules.
+3. Start a game and open Status Monitor. The game's FPS and resolution show up there.
 
 A game goes by what is on when it starts. If one was already running, close it and open it again.
 
@@ -64,15 +63,16 @@ sdmc:/
 │   └── flags/manual.flag        ← only there while auto start is off
 └── SaltySD/
     ├── core.nso                 ← runs in games: FPS, resolutions, plugins
-    ├── loaders.ini              ← optional: homebrew loaders that run games
     ├── exceptions.txt           ← optional: games to leave alone
+    ├── loaders/                 ← optional: homebrew loaders that run games
+    │   └── my-loader.ini
     └── plugins/                 ← optional
         ├── example.nso          ← for every game
         └── 0100000000010000/
             └── example.nso      ← for one game
 ```
 
-`/SaltySD/` is laid out as SaltyNX has it, so tools and habits carry over. Lite Salt only reads the files above (`loaders.ini` is its own). SaltyNX's own files and its Switch 1 plugins (`.elf`) can stay there, and are left alone.
+`/SaltySD/` is laid out as SaltyNX has it, so tools and habits carry over. Lite Salt only reads the files above (`loaders/` is its own). SaltyNX's own files and its Switch 1 plugins (`.elf`) can stay there, and are left alone.
 
 The folder for one game has its title ID, 16 digits with the last three zero, as in `/kaihen/contents/`.
 
@@ -85,21 +85,30 @@ Each line of `exceptions.txt` starts with a title ID, as in SaltyNX's. You can w
 X0100000000011000 This game gets nothing from Lite Salt
 ```
 
-### Games started by a homebrew loader
+### Homebrew loaders
 
-A loader such as nx2-flow or N Launcher runs a game inside the title you opened the homebrew menu on, and the console reports that title. Lite Salt finds the real game and tells the programs that ask. Sky OC then uses the game's own profile, and sys-tune its volume and start settings.
+A homebrew loader runs a game inside another title, and the console reports that title instead of the game. Lite Salt can find the real game and tell the programs that ask. Sky OC then uses the game's own profile, and sys-tune its volume and start settings.
 
-You don't need to set anything up for these two loaders. `loaders.ini` lists them, with the file each one writes when a game starts (`*` is the title ID). For another loader, add a section:
+A loader adds support by putting one file in `/SaltySD/loaders/`, named after itself:
 
 ```ini
-[My loader]
-title_id=/my-loader/*/running
-build_id=/my-loader/*/log.txt
+[loader]
+title_id=/switch/my-loader/*/running
+build_id=/switch/my-loader/*/log.txt
 ```
 
-`build_id` is optional: a text file with a line that has `main:` and then `build` and the game's build ID. It is only read when a program asks for it.
+- **`title_id`:** a file the loader writes when a game starts and deletes when the game ends. `*` stands for the folder named by the game's title ID. Without a `*`, the file holds the title ID itself, such as `0100000000010000`.
+- **`build_id`** (optional): a text file with the build ID of the game's main module, on a line of its own. It is only read when a program asks for it, so write it before the `title_id` file. A log works too, if it has a line with `main:` and then `build` and the ID.
 
-Changes are read when you return to the HOME Menu. Keep a copy of your own sections: an update replaces the file.
+For example, a loader that keeps to one folder can write two small text files:
+
+```ini
+[loader]
+title_id=/switch/my-loader/title_id.txt
+build_id=/switch/my-loader/build_id.txt
+```
+
+Changes are read when you return to the HOME Menu. Other sections are ignored, and up to 16 loaders are used.
 
 If you start Lite Salt while such a game is already running, it knows the next one, not that one. Lite Salt's core and plugins don't run in these games.
 
@@ -159,7 +168,7 @@ LITE_SALT_PLUGIN {
 - `make example` builds the example. Copy `build/example.nso` to `/SaltySD/plugins/`.
 - The functions work while your entry point runs, before the game starts.
 - New functions are only ever added at the end, so plugins keep working with later versions.
-- The system module has an IPC service, `lite-salt` ([`include/lite_salt_service.h`](include/lite_salt_service.h)), for overlays, other system modules and loaders. `liteSaltLoadedGame` gives the real game under a homebrew loader, and `liteSaltGetLoadedBuildId` its build ID. A loader can also say which game it runs with `liteSaltSetLoadedGame`, and then needs no section in `loaders.ini`.
+- The system module has an IPC service, `lite-salt` ([`include/lite_salt_service.h`](include/lite_salt_service.h)), for overlays, other system modules and loaders. `liteSaltLoadedGame` gives the real game under a homebrew loader, and `liteSaltGetLoadedBuildId` its build ID. A loader can also say which game it runs with `liteSaltSetLoadedGame`, and then needs no file in `loaders/`.
 
 ### Where SaltyNX's parts would go
 
