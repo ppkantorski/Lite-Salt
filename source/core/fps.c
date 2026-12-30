@@ -78,6 +78,7 @@ static inline u64 tickFrequency(void) {
 /// is not added up); the frame times are that window's.
 enum { kWindows = 4 };
 static u64 s_winKey[kWindows], s_winLast[kWindows];
+static u32 s_winLists[kWindows];   /* kaihenResLists at the window's last picture */
 static u32 s_winCount[kWindows], s_wins, s_primary;
 
 GENERAL_REGS static void notePresent(u64 key) {
@@ -88,6 +89,14 @@ GENERAL_REGS static void notePresent(u64 key) {
         if (s_wins < kWindows) s_winKey[s_wins++] = key;
         else w = kWindows - 1;   /* (more windows than tracked: the last slot) */
     }
+    // Not a new frame: a game that runs below the screen's lowest refresh rate can copy its frame and
+    // show it again right after (Cyberpunk 2077, The Witcher 3: 0.1 ms later, one command list; a
+    // frame of theirs has 7 or more). Both are asked for: a frame that is only early has its drawing,
+    // and one made from others (frame generation) its own time. Never without the lists' count.
+    const u32 lists = kaihenResLists();
+    const bool copied = lists && lists - s_winLists[w] <= 1;
+    s_winLists[w] = lists;
+    if (copied && s_winLast[w] && now - s_winLast[w] < s_freq / 500) return;   /* (2 ms) */
     __atomic_add_fetch(&kaihenFps.seq, 1, __ATOMIC_RELEASE);   /* odd: writing */
     s_winCount[w]++;
     if (w == s_primary) {
@@ -199,7 +208,7 @@ static void* bootstrapWatched(const char* name) {
 // name ends with a watched function's is looked after by pollVars: once it holds a function, the
 // function is kept and the variable pointed at the watcher.
 //-----------------------------------------------------------------------------
-enum { kMaxVars = 24 };
+enum { kMaxVars = 32 };
 typedef struct { volatile uintptr_t* at; volatile uintptr_t* real; uintptr_t watcher; const char* name; } Var;
 static Var s_vars[kMaxVars];
 static u32 s_varCount;

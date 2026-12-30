@@ -16,7 +16,7 @@ The name is a nod to [SaltyNX](https://github.com/masagrator/SaltyNX), whose NX-
 
 ## Features
 
-- **Game FPS:** counts every picture the game shows and publishes the frame rate, along with the last ten frame times.
+- **Game FPS:** counts the frames the game shows and publishes the frame rate, along with the last ten frame times. A frame that the game shows again right away, as some do below 40 FPS, counts once.
 - **Game resolution:** publishes the sizes the game draws at, and how often it uses each one.
 - **Switch 1 and Switch 2 games:** made for 64-bit games of both consoles, running on Switch 2.
 - **Plugins for games:** loads modules from `/SaltySD/plugins/`, for every game or for one ([below](#plugins)).

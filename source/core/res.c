@@ -45,6 +45,8 @@ static volatile bool s_counting = true;
 
 static volatile uintptr_t s_targets, s_setViewport, s_setViewports, s_setScissor, s_setScissors;
 static volatile uintptr_t s_getWidth, s_getHeight, s_getFormat;
+static volatile uintptr_t s_submit;
+static u32 s_lists;   /* command lists handed to the GPU so far */
 
 GENERAL_REGS static void note(Live* list, u32 w, u32 h) {
     kaihenRes.calls++;   /* (about: not counted exactly when several threads call at once) */
@@ -116,6 +118,14 @@ GENERAL_REGS static u64 scissorsWatched(u64 cmd, u64 first, u64 count, u64 list,
     return ((Fn)s_setScissors)(cmd, first, count, list, e, f, g, h);
 }
 
+/// The command lists, for the frame counter (fps.c).
+GENERAL_REGS static u64 submitWatched(u64 queue, u64 count, u64 lists, u64 d, u64 e, u64 f, u64 g, u64 h) {
+    __atomic_add_fetch(&s_lists, (u32)count, __ATOMIC_RELAXED);
+    return ((Fn)s_submit)(queue, count, lists, d, e, f, g, h);
+}
+
+GENERAL_REGS u32 kaihenResLists(void) { return __atomic_load_n(&s_lists, __ATOMIC_RELAXED); }
+
 static const KaihenResHook s_hooks[] = {
     { "nvnTextureGetWidth",               &s_getWidth,     0,                           0 },
     { "nvnTextureGetHeight",              &s_getHeight,    0,                           0 },
@@ -125,6 +135,7 @@ static const KaihenResHook s_hooks[] = {
     { "nvnCommandBufferSetViewports",     &s_setViewports, (uintptr_t)viewportsWatched, KAIHEN_RES_VIEWPORTS },
     { "nvnCommandBufferSetScissor",       &s_setScissor,   (uintptr_t)scissorWatched,   KAIHEN_RES_VIEWPORTS },
     { "nvnCommandBufferSetScissors",      &s_setScissors,  (uintptr_t)scissorsWatched,  KAIHEN_RES_VIEWPORTS },
+    { "nvnQueueSubmitCommands",           &s_submit,       (uintptr_t)submitWatched,    0 },
 };
 
 u32 kaihenResHooks(const KaihenResHook** out) {

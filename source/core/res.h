@@ -84,6 +84,8 @@ void kaihenResLinks(const KaihenLinkStats* stats);
 void kaihenResAsked(void);
 void kaihenResHint(const char* name);
 void kaihenResInit(void);
+/// The command lists the game handed to the GPU so far (0: its function isn't watched).
+u32 kaihenResLists(void);
 #if LITE_SALT_TRACE
 void kaihenResTrace(u32 offset);
 #endif
